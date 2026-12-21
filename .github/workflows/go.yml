@@ -4,106 +4,164 @@ on:
     push:
         branches:
             - main
+        tags:
+            - 'v*.*.*'
+    pull_request:
+        branches:
+            - main
+    workflow_dispatch:
 
 jobs:
+    test:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Setup Go
+              uses: actions/setup-go@v7
+              with:
+                  go-version-file: go.mod
+
+            - name: Vet
+              run: go vet ./...
+
+            - name: Test
+              run: go test -race -v ./...
+
     build:
+        needs: test
+        if: github.event_name != 'pull_request'
         runs-on: ubuntu-latest
         strategy:
             matrix:
                 os: [darwin, linux, windows]
                 arch: [amd64]
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
 
             - name: Setup Go
-              uses: actions/setup-go@v5
+              uses: actions/setup-go@v7
               with:
-                  go-version: '1.22'
+                  go-version-file: go.mod
 
             - name: Build and Archive
+              shell: bash
               run: |
+                  set -euo pipefail
+                  if [ "${{ github.ref_type }}" = "tag" ]; then
+                    APP_VERSION="${GITHUB_REF_NAME#v}"
+                  else
+                    APP_VERSION="$(tr -d '[:space:]' < VERSION)"
+                  fi
+                  BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                  SHORT_SHA="${GITHUB_SHA::7}"
+
                   mkdir -p GOWebServer
-                  GOOS=${{ matrix.os }}
-                  GOARCH=amd64
+                  GOOS="${{ matrix.os }}"
+                  GOARCH="${{ matrix.arch }}"
                   EXT=""
-                  if [ "$GOOS" == "windows" ]; then
+                  if [ "$GOOS" = "windows" ]; then
                     EXT=".exe"
                   fi
-                  go clean
-                  GOOS=$GOOS GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -o GOWebServer/GOWebServer$EXT
-                  
+
+                  LDFLAGS="-s -w"
+                  LDFLAGS="$LDFLAGS -X github.com/yoruakio/gowebserver/internal/version.Version=${APP_VERSION}"
+                  LDFLAGS="$LDFLAGS -X github.com/yoruakio/gowebserver/internal/version.Commit=${SHORT_SHA}"
+                  LDFLAGS="$LDFLAGS -X github.com/yoruakio/gowebserver/internal/version.BuildDate=${BUILD_DATE}"
+
+                  GOOS="$GOOS" GOARCH="$GOARCH" CGO_ENABLED=0 go build -trimpath -ldflags="$LDFLAGS" -o "GOWebServer/GOWebServer${EXT}" .
+
                   mkdir -p GOWebServer/cache
                   echo "YOUR CACHE FILE HERE" > GOWebServer/cache/YOUR_CACHE_FILE_HERE
-                  
+
                   mkdir -p GOWebServer/ssl
                   cp -r ssl/* GOWebServer/ssl/ 2>/dev/null || echo "No SSL files found"
-                  
+
                   cp README.md GOWebServer/ 2>/dev/null || echo "No README found"
-                  
+
                   mkdir -p GOWebServer/scripts
                   cp scripts/setup-ddos-protection.sh GOWebServer/scripts/ 2>/dev/null || echo "No script found"
-                  
-                  os=${{ matrix.os }}
-                  arch=${{ matrix.arch }}
-                  zip -r GOWebServer-${os}-${arch}.zip GOWebServer
-              shell: bash
+
+                  zip -r "GOWebServer-${GOOS}-${GOARCH}.zip" GOWebServer
 
             - name: Upload Artifacts
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: GOWebServer-${{ matrix.os }}-${{ matrix.arch }}
                   path: GOWebServer-${{ matrix.os }}-${{ matrix.arch }}.zip
 
-        outputs:
-            matrix: ${{ toJSON(matrix) }}
-
     fetch_deps:
+        needs: test
+        if: github.event_name != 'pull_request'
         runs-on: ubuntu-latest
         steps:
             - name: Clone Dependencies Repo
-              run: |
-                git clone https://codeberg.org/Vo/GOWebServer-Depedencies.git deps
-                
+              run: git clone https://codeberg.org/Vo/GOWebServer-Depedencies.git deps
+
             - name: Archive Dependencies
               run: |
-                cd deps
-                zip -j GeoLite2-City.zip GeoLite2-City.mmdb
-                
+                  cd deps
+                  zip -j GeoLite2-City.zip GeoLite2-City.mmdb
+
             - name: Upload Dependency Artifact
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: GeoLite2-City
                   path: deps/GeoLite2-City.zip
 
     release:
         needs: [build, fetch_deps]
+        if: github.event_name != 'pull_request'
         runs-on: ubuntu-latest
+        permissions:
+            contents: write
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
             - name: Download Artifacts
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
 
             - name: Move Artifacts
-              run: |
-                  for file in GOWebServer-*/*.zip; do
-                    mv "$file" . || echo "Failed to move $file"
-                  done
-                  mv GeoLite2-City/*.zip . || echo "Failed to move dependency"
-
-            - name: Create Tag
-              id: create_tag
-              run: |
-                  UNIQUE_CODE=$(openssl rand -hex 3)
-                  TAG_NAME="releases-${UNIQUE_CODE}"
-                  git tag $TAG_NAME
-                  echo "tag_name=${UNIQUE_CODE}" >> $GITHUB_OUTPUT
               shell: bash
+              run: |
+                  set -euo pipefail
+                  for file in GOWebServer-*/*.zip; do
+                    mv "$file" .
+                  done
+                  mv GeoLite2-City/*.zip .
 
-            - name: Upload Release Assets
-              uses: softprops/action-gh-release@v1
+            - name: Resolve Version
+              id: version
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  if [ "${{ github.ref_type }}" = "tag" ]; then
+                    APP_VERSION="${GITHUB_REF_NAME#v}"
+                  else
+                    APP_VERSION="$(tr -d '[:space:]' < VERSION)"
+                  fi
+                  TAG_NAME="v${APP_VERSION}"
+
+                  SHOULD_RELEASE="false"
+                  if [ "${{ github.ref_type }}" = "tag" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+                    SHOULD_RELEASE="true"
+                  elif ! git rev-parse "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
+                    SHOULD_RELEASE="true"
+                  fi
+
+                  echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+                  echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+                  echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+
+            - name: Publish GitHub Release
+              if: steps.version.outputs.should_release == 'true'
+              uses: softprops/action-gh-release@v3
               with:
-                  tag_name: ${{ steps.create_tag.outputs.tag_name }}
-                  name: releases-${{ steps.create_tag.outputs.tag_name }}
+                  tag_name: ${{ steps.version.outputs.tag_name }}
+                  name: Go Web Server ${{ steps.version.outputs.tag_name }}
+                  generate_release_notes: true
                   files: |
                       GOWebServer-darwin-amd64.zip
                       GOWebServer-linux-amd64.zip

@@ -1,7 +1,7 @@
 #!/bin/bash
+set -euo pipefail
 
-# @note OS-level DDoS protection setup script for Linux
-# This script configures kernel parameters and iptables rules to protect against network-layer attacks
+# Configures Linux kernel parameters and iptables rules for OS-level DDoS mitigation.
 
 echo "=================================="
 echo "OS-Level DDoS Protection Setup"
@@ -15,7 +15,7 @@ echo ""
 echo "NOTE: Requires root privileges"
 echo ""
 
-if [ "$EUID" -ne 0 ]; then 
+if [ "$EUID" -ne 0 ]; then
     echo "Please run as root (sudo ./setup-ddos-protection.sh)"
     exit 1
 fi
@@ -51,7 +51,7 @@ iptables -A INPUT -p tcp --dport 443 -m state --state NEW -m recent --set
 iptables -A INPUT -p tcp --dport 443 -m state --state NEW -m recent --update --seconds 60 --hitcount 10 -j DROP
 
 echo ""
-echo "✓ DDoS protection configured successfully!"
+echo "DDoS protection configured successfully."
 echo ""
 echo "To make these settings persistent across reboots:"
 echo "1. Add sysctl settings to /etc/sysctl.conf"

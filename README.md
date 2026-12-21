@@ -1,112 +1,110 @@
 <div align="center">
 
-# GOWebServer
+# Go Web Server
 
-GOWebServer is a web server for Growtopia Private Server. It is written in Go and is designed to be fast and efficient.
+A fast, lightweight HTTPS web server for Growtopia private servers, written in Go.
 
 </div>
 
 ## Features
 
-- HTTP/HTTPS server with TLS support
-- Handle `/growtopia/server_data.php` requests
-- Advanced DDoS protection (rate limiting, connection tracking, IP blacklisting)
-- Proxy detection with circuit breaker pattern
-- Cache server for Growtopia Client with CDN fallback
-- Geo Location blocking based on country codes
+- HTTPS server with TLS support and graceful shutdown
+- Handles `/growtopia/server_data.php` requests with `UbiServices_SDK` user-agent verification
+- Built-in DDoS protection with rate limiting, per-IP connection tracking, and temporary blacklisting
+- Proxy detection with caching and a circuit breaker
+- Local `/cache` file serving with path-traversal protection and CDN redirect fallback
+- Optional GeoLite2 country filtering with automatic database download
 
-## Build
+## Build and run
 
-### Using Pre-built Binary
+### Pre-built binaries
 
-Download the pre-built binary for your operating system from the [releases page](https://github.com/yoruakio/GOWebServer/releases):
+Download the archive for your operating system from the [releases page](https://github.com/yoruakio/GOWebServer/releases):
 
-- **Windows**: Download `GOWebServer-windows-amd64.zip`
-- **Linux**: Download `GOWebServer-linux-amd64.zip`
-- **macOS**: Download `GOWebServer-darwin-amd64.zip`
+- **Windows**: `GOWebServer-windows-amd64.zip`
+- **Linux**: `GOWebServer-linux-amd64.zip`
+- **macOS**: `GOWebServer-darwin-amd64.zip`
 
 Extract the archive and run the executable.
 
-### Building from Source
+### Build from source
 
-The following are required to build and run GOWebServer:
+Requirements:
 
-- [Golang](https://golang.org/dl/) (1.16+) - The Go Programming Language
-- and little bit of brain cells (optional)
-
-Building the server is simple, just run the following command:
-
-1. Clone the repository:
+- [Go](https://go.dev/dl/) 1.26 or newer
 
 ```bash
 git clone https://github.com/yoruakio/GOWebServer.git
 cd GOWebServer
-```
-
-2. Build the server:
-
-```bash
-go build
-
-# or running the go file directly
-go run main.go
-```
-
-3. Run the server:
-
-```bash
+go build -trimpath -o GOWebServer .
 ./GOWebServer
 ```
 
+Check the binary version without starting the server:
+
+```bash
+./GOWebServer --version
+```
+
+Run the test suite:
+
+```bash
+go test -race ./...
+```
+
 > [!NOTE]
-> **DDoS Protection (Optional but Recommended)**
-> 
-> The server includes built-in application-layer DDoS protection (connection rate limiting, concurrent connection limits).
-> 
-> For additional OS-level protection against TCP SYN floods, UDP floods, and ICMP floods, run:
+> **OS-level DDoS protection (optional, Linux only)**
+>
+> The server includes application-layer DDoS protection (rate limiting and concurrent connection limits). For additional network-layer filtering against SYN floods, invalid packets, and ICMP floods, run:
 > ```bash
 > sudo ./scripts/setup-ddos-protection.sh
 > ```
-> 
-> This configures kernel parameters and iptables rules for network-layer attack mitigation. Only required for Linux systems.
 
 ## Configuration
 
-The server can be configured using the `config.json` file. The following are the default configuration:
+If `config.json` does not exist on startup, the server creates one with default values:
 
 ```json
 {
-    "host": "127.0.0.1", // ENet Host
-    "port": "17091", // ENet Port
-    "serverCdn": "default", // Growtopia CDN to handle missing files ( default: 0098/0181220253/ - 5.39 )
-    "loginUrl": "default", // URI for client login ( default: gt-login.vercel.app - 31-12-2025 update )
-    "isLogging": false,
+    "host": "127.0.0.1",
+    "port": "17091",
+    "loginUrl": "default",
+    "serverCdn": "default",
+    "serverMeta": "",
+    "isLogging": true,
     "rateLimit": 300,
     "rateLimitDuration": 5,
-    "enableGeo": false, // Enable Geo Location blocking
-    "trustedRegions": [ // List of trusted regions that allow access to the server
+    "trustedRegions": [
         "ID",
         "SG",
         "MY"
-    ]}
+    ],
+    "enableGeo": false
+}
 ```
 
-## Contact
+| Field | Default | Description |
+| --- | --- | --- |
+| `host` | `"127.0.0.1"` | ENet server host returned by `/growtopia/server_data.php`. |
+| `port` | `"17091"` | ENet server port (`1` to `65535`). |
+| `loginUrl` | `"default"` | Login URI for clients. `"default"` resolves to `gt-login.vercel.app`. |
+| `serverCdn` | `"default"` | CDN path or full base URL for missing `/cache` files. `"default"` resolves to `0098/181220260/` (Growtopia 5.63). |
+| `serverMeta` | `""` | Meta value sent in `server_data.php`. Empty string sends `default`. |
+| `isLogging` | `true` | Enables request and security event logs. |
+| `rateLimit` | `300` | Maximum requests allowed per IP inside one rate-limit window. |
+| `rateLimitDuration` | `5` | Rate-limit window length in minutes. |
+| `enableGeo` | `false` | Enables GeoLite2 country filtering. |
+| `trustedRegions` | `["ID", "SG", "MY"]` | Allowed ISO 3166-1 alpha-2 country codes when `enableGeo` is `true`. |
 
-If you have any questions or suggestions, feel free to contact me at:
+## Contact
 
 - Discord: [@yoruakio](https://discord.com/users/919841186246692886)
 - Telegram: [@yoruakio](https://t.me/yoruakio)
 
 ## Contributing
 
-Contributions are welcome! If you would like to contribute to the project, please fork the repository and submit a pull request.
-
-## Aknowledgements
-
-- [GTPSWebServer](https://github.com/yoruakio/GTPSWebServer) - The original GOWebServer was inspired by this project.
-- [Golang](https://golang.org/) - The Go Programming Language
+Contributions are welcome. Fork the repository and open a pull request.
 
 ## License
 
-GOWebServer is licensed under the MIT License. See the [LICENSE](LICENSE) file for more information.
+GOWebServer is licensed under the MIT License. See [LICENSE](LICENSE) for details.

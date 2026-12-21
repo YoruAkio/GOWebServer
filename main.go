@@ -1,20 +1,45 @@
+// Go Web Server serves growtopia/server_data.php and client cache assets over HTTPS.
 package main
 
 import (
+	"flag"
+	"fmt"
+
 	"github.com/yoruakio/gowebserver/config"
-	"github.com/yoruakio/gowebserver/http"
+	"github.com/yoruakio/gowebserver/internal/version"
 	"github.com/yoruakio/gowebserver/logger"
+	"github.com/yoruakio/gowebserver/server"
 )
 
 func main() {
-	config.LoadConfig()
+	var showVersion bool
+	flag.BoolVar(&showVersion, "version", false, "print application version and exit")
+	flag.BoolVar(&showVersion, "v", false, "print application version and exit (shorthand)")
+	flag.Parse()
 
-	cfg := config.GetConfig()
+	if showVersion {
+		fmt.Println(version.Full())
+		return
+	}
 
-	logger.Info("=== Server Configuration ===")
+	cfg, err := config.Load(config.DefaultPath)
+	if err != nil {
+		logger.Fatalf("Failed to load configuration: %v", err)
+	}
+
+	logStartupSummary(cfg)
+
+	srv := server.New(cfg)
+	if err := srv.Start(); err != nil {
+		logger.Fatalf("Server exited with error: %v", err)
+	}
+}
+
+func logStartupSummary(cfg config.Config) {
+	logger.Infof("=== %s ===", version.Display())
 	logger.Infof("Host: %s:%s", cfg.Host, cfg.Port)
 	logger.Infof("Login URL: %s", cfg.LoginUrl)
-	logger.Infof("Server CDN: %s", cfg.ServerCdn)
+	logger.Infof("Server CDN: %s (resolved: %s)", cfg.ServerCdn, server.ResolveServerCDN(cfg.ServerCdn))
 	if cfg.ServerMeta != "" {
 		logger.Infof("Server Meta: %s", cfg.ServerMeta)
 	}
@@ -26,7 +51,4 @@ func main() {
 		logger.Info("Geo Location: Disabled")
 	}
 	logger.Info("===========================")
-
-	app := http.Initialize()
-	http.Start(app)
 }

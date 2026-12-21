@@ -1,75 +1,118 @@
+// Package config loads, creates, and validates the server JSON configuration.
 package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"log"
 	"os"
+	"strconv"
+	"strings"
 )
 
+// DefaultPath is the default location of the JSON configuration file.
+const DefaultPath = "config.json"
+
+// Config defines runtime settings for the Growtopia private server web server.
 type Config struct {
-	// Growtopia Server Configuration
-	Host       string `json:"host"`
-	Port       string `json:"port"`
-	LoginUrl   string `json:"loginUrl"`
-	ServerCdn  string `json:"serverCdn"`
+	// Host is the ENet server host returned by /growtopia/server_data.php.
+	Host string `json:"host"`
+	// Port is the ENet server port returned by /growtopia/server_data.php.
+	Port string `json:"port"`
+	// LoginUrl is the login URI returned to clients; "default" uses the built-in login URL.
+	LoginUrl string `json:"loginUrl"`
+	// ServerCdn is the CDN path or base URL used for missing cache files; "default" uses the built-in CDN path.
+	ServerCdn string `json:"serverCdn"`
+	// ServerMeta is the meta value returned by /growtopia/server_data.php.
 	ServerMeta string `json:"serverMeta"`
 
-	// Logger Configuration
+	// Logger enables request and security event logging when true.
 	Logger bool `json:"isLogging"`
 
-	// Rate Limiter Configuration
-	RateLimit         int `json:"rateLimit"`
+	// RateLimit is the maximum number of requests allowed per IP within RateLimitDuration minutes.
+	RateLimit int `json:"rateLimit"`
+	// RateLimitDuration is the rate limiter window length in minutes.
 	RateLimitDuration int `json:"rateLimitDuration"`
 
-	// Geo Location Configuration
+	// GeoLocation lists ISO 3166-1 alpha-2 country codes allowed when EnableGeo is true.
 	GeoLocation []string `json:"trustedRegions"`
-	EnableGeo   bool     `json:"enableGeo"`
+	// EnableGeo enables GeoLite2 country filtering when true.
+	EnableGeo bool `json:"enableGeo"`
 }
 
-var config Config
-var isLoaded bool
-
-// @note load config from JSON file with validation
-func LoadConfig() Config {
-	if _, err := os.Stat("config.json"); os.IsNotExist(err) {
-		config = CreateConfig()
-		isLoaded = true
-		return config
+// Default returns the default server configuration.
+func Default() Config {
+	return Config{
+		Host:              "127.0.0.1",
+		Port:              "17091",
+		LoginUrl:          "default",
+		ServerCdn:         "default",
+		ServerMeta:        "",
+		Logger:            true,
+		RateLimit:         300,
+		RateLimitDuration: 5,
+		EnableGeo:         false,
+		GeoLocation:       []string{"ID", "SG", "MY"},
 	}
-
-	file, err := os.Open("config.json")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer file.Close()
-
-	data, err := io.ReadAll(file)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	err = json.Unmarshal(data, &config)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	if err := ValidateConfig(&config); err != nil {
-		log.Fatal("Config validation failed: ", err)
-	}
-
-	isLoaded = true
-	return config
 }
 
-// @note validate config values
-func ValidateConfig(cfg *Config) error {
+// Load reads and validates the configuration at path.
+// If the file does not exist, Load writes Default() to path and returns it.
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Create(path)
+		}
+		return Config{}, fmt.Errorf("read config %q: %w", path, err)
+	}
+
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
+	}
+
+	if err := Validate(&cfg); err != nil {
+		return Config{}, fmt.Errorf("validate config %q: %w", path, err)
+	}
+
+	return cfg, nil
+}
+
+// Create writes the default configuration as formatted JSON to path and returns it.
+func Create(path string) (Config, error) {
+	cfg := Default()
+
+	data, err := json.MarshalIndent(cfg, "", "    ")
+	if err != nil {
+		return Config{}, fmt.Errorf("marshal default config: %w", err)
+	}
+	data = append(data, '\n')
+
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return Config{}, fmt.Errorf("write config %q: %w", path, err)
+	}
+
+	return cfg, nil
+}
+
+// Validate normalizes string fields and verifies that cfg contains valid server settings.
+func Validate(cfg *Config) error {
+	cfg.Host = strings.TrimSpace(cfg.Host)
+	cfg.Port = strings.TrimSpace(cfg.Port)
+	cfg.LoginUrl = strings.TrimSpace(cfg.LoginUrl)
+	cfg.ServerCdn = strings.TrimSpace(cfg.ServerCdn)
+	cfg.ServerMeta = strings.TrimSpace(cfg.ServerMeta)
+
 	if cfg.Host == "" {
 		return fmt.Errorf("host cannot be empty")
 	}
 	if cfg.Port == "" {
 		return fmt.Errorf("port cannot be empty")
+	}
+	portNum, err := strconv.Atoi(cfg.Port)
+	if err != nil || portNum < 1 || portNum > 65535 {
+		return fmt.Errorf("port must be a number between 1 and 65535")
 	}
 	if cfg.RateLimit <= 0 {
 		return fmt.Errorf("rateLimit must be greater than 0")
@@ -78,37 +121,4 @@ func ValidateConfig(cfg *Config) error {
 		return fmt.Errorf("rateLimitDuration must be greater than 0")
 	}
 	return nil
-}
-
-func GetConfig() Config {
-	if !isLoaded {
-		log.Fatal("LoadConfig() is not called")
-	}
-	return config
-}
-
-func CreateConfig() Config {
-	config := Config{
-		Host:              "127.0.0.1",
-		Port:              "17091",
-		LoginUrl:          "default",
-		ServerCdn:         "default",
-		Logger:            true,
-		RateLimit:         300,
-		RateLimitDuration: 5,
-		EnableGeo:         false,
-		GeoLocation:       []string{"ID", "SG", "MY"},
-	}
-
-	data, err := json.MarshalIndent(config, "", "    ")
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	err = os.WriteFile("config.json", data, 0666)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	return config
 }
