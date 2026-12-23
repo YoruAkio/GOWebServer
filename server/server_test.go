@@ -100,6 +100,12 @@ func TestResolveServerCDNAndBuildRedirectURL(t *testing.T) {
 	if got := ResolveServerCDN("0098/999999999/"); got != "0098/999999999/" {
 		t.Fatalf("ResolveServerCDN(custom) = %q", got)
 	}
+	if got := ResolveServerCDN("0098/181220260/cache/"); got != "0098/181220260/" {
+		t.Fatalf("ResolveServerCDN(trailing /cache/) = %q, want %q", got, "0098/181220260/")
+	}
+	if got := ResolveServerCDN("0098/181220260/cache"); got != "0098/181220260/" {
+		t.Fatalf("ResolveServerCDN(trailing /cache) = %q, want %q", got, "0098/181220260/")
+	}
 
 	cases := []struct {
 		cdn     string
@@ -109,7 +115,9 @@ func TestResolveServerCDNAndBuildRedirectURL(t *testing.T) {
 		{"default", "/cache/missing.rttex", "https://ubistatic-a.akamaihd.net/0098/181220260/cache/missing.rttex"},
 		{"0098/181220260", "/cache/game/items.dat", "https://ubistatic-a.akamaihd.net/0098/181220260/cache/game/items.dat"},
 		{"0098/181220260/", "/cache/audio/test.wav", "https://ubistatic-a.akamaihd.net/0098/181220260/cache/audio/test.wav"},
+		{"0098/181220260/cache/", "/cache/missing.rttex", "https://ubistatic-a.akamaihd.net/0098/181220260/cache/missing.rttex"},
 		{"https://cdn.example.com/gt/", "/cache/items.dat", "https://cdn.example.com/gt/cache/items.dat"},
+		{"https://cdn.example.com/gt/cache/", "/cache/items.dat", "https://cdn.example.com/gt/cache/items.dat"},
 	}
 
 	for _, tc := range cases {
@@ -141,9 +149,24 @@ func TestCacheServingRedirectAndTraversalBlock(t *testing.T) {
 	if ct := respLocal.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		t.Fatalf("local cache Content-Type = %q, want application/json", ct)
 	}
+	if acao := respLocal.Header.Get("Access-Control-Allow-Origin"); acao != "*" {
+		t.Fatalf("local cache Access-Control-Allow-Origin = %q, want *", acao)
+	}
 	localBody, _ := io.ReadAll(respLocal.Body)
 	if string(localBody) != `{"ok":true}` {
 		t.Fatalf("local cache body = %q", string(localBody))
+	}
+
+	// Burst requests above DefaultConnRateLimit (5/sec) should bypass DDoS/rate limits.
+	for i := 0; i < DefaultConnRateLimit+3; i++ {
+		respBurst, err := s.App().Test(httptest.NewRequest(http.MethodGet, "/cache/data.json", nil))
+		if err != nil {
+			t.Fatalf("burst cache request %d failed: %v", i, err)
+		}
+		respBurst.Body.Close()
+		if respBurst.StatusCode != http.StatusOK {
+			t.Fatalf("burst cache request %d status = %d, want 200", i, respBurst.StatusCode)
+		}
 	}
 
 	respMissing, err := s.App().Test(httptest.NewRequest(http.MethodGet, "/cache/missing.rttex", nil))

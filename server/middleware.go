@@ -24,6 +24,16 @@ func (s *Server) registerMiddleware() {
 		return c.Next()
 	})
 
+	// Serve cache files before security middleware; Growtopia clients fetch
+	// many assets in parallel and would trip the DDoS/rate limits.
+	s.app.Use(func(c fiber.Ctx) error {
+		if strings.HasPrefix(c.Path(), "/cache") {
+			c.Set("Access-Control-Allow-Origin", "*")
+			return s.handleCache(c)
+		}
+		return c.Next()
+	})
+
 	// Reject already-blacklisted IPs before CORS, compression, or limiter work.
 	s.app.Use(func(c fiber.Ctx) error {
 		if s.isBlacklisted(c.IP()) {
@@ -78,13 +88,6 @@ func (s *Server) registerMiddleware() {
 	})
 
 	s.app.Use(s.geoIPMiddleware)
-
-	s.app.Use(func(c fiber.Ctx) error {
-		if strings.HasPrefix(c.Path(), "/cache") {
-			return s.handleCache(c)
-		}
-		return c.Next()
-	})
 }
 
 func (s *Server) geoIPMiddleware(c fiber.Ctx) error {

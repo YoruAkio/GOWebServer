@@ -27,13 +27,19 @@ var contentTypes = map[string]string{
 }
 
 // ResolveServerCDN returns DefaultServerCDN when raw is empty or "default".
-// Otherwise it returns raw trimmed of surrounding whitespace.
+// Otherwise it trims trailing slashes, strips a trailing "/cache" segment if
+// present to prevent "/cache/cache/" redirect URLs, and ensures a trailing slash.
 func ResolveServerCDN(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || strings.EqualFold(trimmed, "default") {
 		return DefaultServerCDN
 	}
-	return trimmed
+
+	trimmed = strings.TrimRight(trimmed, "/")
+	if strings.HasSuffix(strings.ToLower(trimmed), "/cache") {
+		trimmed = strings.TrimRight(trimmed[:len(trimmed)-len("/cache")], "/")
+	}
+	return trimmed + "/"
 }
 
 // BuildCDNRedirectURL constructs the redirect URL for a missing cache file without double slashes.
