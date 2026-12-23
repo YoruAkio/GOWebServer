@@ -11,7 +11,7 @@ const AppName = "Go Web Server"
 
 var (
 	// Version is the semantic version of the application, overridden via -ldflags -X.
-	Version = "1.3.7"
+	Version = "1.3.8"
 
 	// Commit is the short Git commit hash for the build, overridden via -ldflags -X.
 	Commit = "none"
@@ -20,7 +20,7 @@ var (
 	BuildDate = "unknown"
 )
 
-// Display returns the application name and version string, such as "Go Web Server v1.3.7".
+// Display returns the application name and version string, such as "Go Web Server v1.3.8".
 func Display() string {
 	return fmt.Sprintf("%s v%s", AppName, strings.TrimPrefix(Version, "v"))
 }

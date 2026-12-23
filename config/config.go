@@ -10,8 +10,16 @@ import (
 	"strings"
 )
 
-// DefaultPath is the default location of the JSON configuration file.
-const DefaultPath = "config.json"
+const (
+	// DefaultPath is the default location of the JSON configuration file.
+	DefaultPath = "config.json"
+
+	// DefaultLegacyCert is the default path for the optional legacy TLS certificate.
+	DefaultLegacyCert = "ssl/server.legacy.crt"
+
+	// DefaultLegacyKey is the default path for the optional legacy TLS private key.
+	DefaultLegacyKey = "ssl/server.legacy.key"
+)
 
 // Config defines runtime settings for the Growtopia private server web server.
 type Config struct {
@@ -38,6 +46,13 @@ type Config struct {
 	GeoLocation []string `json:"trustedRegions"`
 	// EnableGeo enables GeoLite2 country filtering when true.
 	EnableGeo bool `json:"enableGeo"`
+
+	// LegacyCert is the path to the optional legacy/PC TLS certificate.
+	LegacyCert string `json:"legacyCert"`
+	// LegacyKey is the path to the optional legacy/PC TLS private key.
+	LegacyKey string `json:"legacyKey"`
+	// LegacyHosts lists SNI hostnames that should always receive the legacy TLS certificate.
+	LegacyHosts []string `json:"legacyHosts"`
 }
 
 // Default returns the default server configuration.
@@ -53,6 +68,9 @@ func Default() Config {
 		RateLimitDuration: 5,
 		EnableGeo:         false,
 		GeoLocation:       []string{"ID", "SG", "MY"},
+		LegacyCert:        DefaultLegacyCert,
+		LegacyKey:         DefaultLegacyKey,
+		LegacyHosts:       []string{},
 	}
 }
 
@@ -103,6 +121,23 @@ func Validate(cfg *Config) error {
 	cfg.LoginUrl = strings.TrimSpace(cfg.LoginUrl)
 	cfg.ServerCdn = strings.TrimSpace(cfg.ServerCdn)
 	cfg.ServerMeta = strings.TrimSpace(cfg.ServerMeta)
+	cfg.LegacyCert = strings.TrimSpace(cfg.LegacyCert)
+	cfg.LegacyKey = strings.TrimSpace(cfg.LegacyKey)
+
+	if cfg.LegacyCert == "" {
+		cfg.LegacyCert = DefaultLegacyCert
+	}
+	if cfg.LegacyKey == "" {
+		cfg.LegacyKey = DefaultLegacyKey
+	}
+
+	normalizedHosts := make([]string, 0, len(cfg.LegacyHosts))
+	for _, host := range cfg.LegacyHosts {
+		if h := strings.TrimSpace(host); h != "" {
+			normalizedHosts = append(normalizedHosts, h)
+		}
+	}
+	cfg.LegacyHosts = normalizedHosts
 
 	if cfg.Host == "" {
 		return fmt.Errorf("host cannot be empty")

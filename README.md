@@ -79,7 +79,10 @@ If `config.json` does not exist on startup, the server creates one with default 
         "SG",
         "MY"
     ],
-    "enableGeo": false
+    "enableGeo": false,
+    "legacyCert": "ssl/server.legacy.crt",
+    "legacyKey": "ssl/server.legacy.key",
+    "legacyHosts": []
 }
 ```
 
@@ -95,6 +98,11 @@ If `config.json` does not exist on startup, the server creates one with default 
 | `rateLimitDuration` | `5` | Rate-limit window length in minutes. |
 | `enableGeo` | `false` | Enables GeoLite2 country filtering. |
 | `trustedRegions` | `["ID", "SG", "MY"]` | Allowed ISO 3166-1 alpha-2 country codes when `enableGeo` is `true`. |
+| `legacyCert` | `"ssl/server.legacy.crt"` | Optional legacy/PC TLS certificate path (used with `legacyKey`). |
+| `legacyKey` | `"ssl/server.legacy.key"` | Optional legacy/PC TLS private key path (used with `legacyCert`). |
+| `legacyHosts` | `[]` | SNI hostnames that always receive the legacy TLS certificate (for example `["www.growtopia1.com", "www.growtopia2.com"]`). |
+
+When both `ssl/server.legacy.crt` and `ssl/server.legacy.key` exist, the server selects per connection on `:443` using SNI matching against `legacyHosts`, then client signature-scheme compatibility, defaulting to the primary pair (`ssl/server.crt` and `ssl/server.key`). If neither legacy file exists, startup logs a warning and serves the primary certificate only. If only one legacy file exists or the key does not match the certificate, startup fails.
 
 ## Contact
 

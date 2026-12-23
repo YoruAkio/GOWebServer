@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	geoLite2URL      = "https://codeberg.org/Vo/GOWebServer-Depedencies/raw/branch/main/GeoLite2-City.mmdb"
-	defaultMMDBPath  = "mmdb/GOWebServer-Depedencies/GeoLite2-City.mmdb"
+	geoLite2URL      = "https://raw.githubusercontent.com/YoruAkio/GOWebServer-Dependencies/main/GeoLite2-City.mmdb"
+	defaultMMDBPath  = "mmdb/GOWebServer-Dependencies/GeoLite2-City.mmdb"
+	legacyMMDBPath   = "mmdb/GOWebServer-Depedencies/GeoLite2-City.mmdb"
 	geoDownloadLimit = 120 * time.Second
 )
 

@@ -50,5 +50,8 @@ func logStartupSummary(cfg config.Config) {
 	} else {
 		logger.Info("Geo Location: Disabled")
 	}
+	if len(cfg.LegacyHosts) > 0 {
+		logger.Infof("Legacy TLS Hosts: %v", cfg.LegacyHosts)
+	}
 	logger.Info("===========================")
 }

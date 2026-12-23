@@ -2,7 +2,9 @@
 package server
 
 import (
+	"crypto/tls"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -62,6 +64,10 @@ type Server struct {
 	cacheDir       string
 	cdnURL         string
 	serverData     string
+	certFile       string
+	keyFile        string
+	legacyCertFile string
+	legacyKeyFile  string
 	stopCleanup    chan struct{}
 	closeOnce      sync.Once
 }
@@ -90,6 +96,15 @@ func newServer(cfg config.Config, cacheDir string, enableBackground bool) *Serve
 		}
 	}
 
+	legacyCert := strings.TrimSpace(cfg.LegacyCert)
+	if legacyCert == "" {
+		legacyCert = DefaultLegacyCertFile
+	}
+	legacyKey := strings.TrimSpace(cfg.LegacyKey)
+	if legacyKey == "" {
+		legacyKey = DefaultLegacyKeyFile
+	}
+
 	s := &Server{
 		cfg: cfg,
 		app: app,
@@ -106,6 +121,10 @@ func newServer(cfg config.Config, cacheDir string, enableBackground bool) *Serve
 		cacheDir:       cacheDir,
 		cdnURL:         ResolveServerCDN(cfg.ServerCdn),
 		serverData:     buildServerData(cfg),
+		certFile:       DefaultCertFile,
+		keyFile:        DefaultKeyFile,
+		legacyCertFile: legacyCert,
+		legacyKeyFile:  legacyKey,
 		stopCleanup:    make(chan struct{}),
 	}
 
@@ -149,14 +168,19 @@ func buildServerData(cfg config.Config) string {
 
 func (s *Server) initGeoIP(mmdbPath string) {
 	if _, err := os.Stat(mmdbPath); os.IsNotExist(err) {
-		logger.Info("GeoLite2-City.mmdb not found, attempting to download...")
-		if err := downloadGeoLite2DB(mmdbPath); err != nil {
-			logger.Errorf("Failed to download GeoLite2-City.mmdb: %v", err)
-			logger.Info("Geo Location will be disabled")
-			s.cfg.EnableGeo = false
-			return
+		if _, legacyErr := os.Stat(legacyMMDBPath); legacyErr == nil {
+			logger.Infof("Using existing GeoLite2 database at legacy path: %s", legacyMMDBPath)
+			mmdbPath = legacyMMDBPath
+		} else {
+			logger.Info("GeoLite2-City.mmdb not found, attempting to download...")
+			if err := downloadGeoLite2DB(mmdbPath); err != nil {
+				logger.Errorf("Failed to download GeoLite2-City.mmdb: %v", err)
+				logger.Info("Geo Location will be disabled")
+				s.cfg.EnableGeo = false
+				return
+			}
+			logger.Info("GeoLite2-City.mmdb downloaded successfully")
 		}
-		logger.Info("GeoLite2-City.mmdb downloaded successfully")
 	}
 
 	db, err := openGeoIPDB(mmdbPath)
@@ -176,23 +200,33 @@ func (s *Server) App() *fiber.App {
 	return s.app
 }
 
+func (s *Server) buildTLSConfig() (*tls.Config, error) {
+	selector, err := loadTLSCerts(s.certFile, s.keyFile, s.legacyCertFile, s.legacyKeyFile, s.cfg.LegacyHosts)
+	if err != nil {
+		return nil, err
+	}
+	return selector.TLSConfig(), nil
+}
+
 // Start runs the HTTPS server on DefaultListenAddr and blocks until a termination
 // signal (SIGINT/SIGTERM) is received or the listener fails.
 func (s *Server) Start() error {
-	if _, err := os.Stat(DefaultCertFile); err != nil {
-		return fmt.Errorf("TLS certificate %q unavailable: %w", DefaultCertFile, err)
+	tlsConfig, err := s.buildTLSConfig()
+	if err != nil {
+		return err
 	}
-	if _, err := os.Stat(DefaultKeyFile); err != nil {
-		return fmt.Errorf("TLS key %q unavailable: %w", DefaultKeyFile, err)
+
+	tcpLn, err := net.Listen("tcp", DefaultListenAddr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", DefaultListenAddr, err)
 	}
+	tlsLn := tls.NewListener(tcpLn, tlsConfig)
 
 	logger.Infof("Starting HTTPS Server on %s", DefaultListenAddr)
 
 	errChan := make(chan error, 1)
 	go func() {
-		errChan <- s.app.Listen(DefaultListenAddr, fiber.ListenConfig{
-			CertFile:              DefaultCertFile,
-			CertKeyFile:           DefaultKeyFile,
+		errChan <- s.app.Listener(tlsLn, fiber.ListenConfig{
 			DisableStartupMessage: true,
 		})
 	}()

@@ -96,7 +96,7 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Clone Dependencies Repo
-              run: git clone https://codeberg.org/Vo/GOWebServer-Depedencies.git deps
+              run: git clone --depth 1 https://github.com/YoruAkio/GOWebServer-Dependencies.git deps
 
             - name: Archive Dependencies
               run: |

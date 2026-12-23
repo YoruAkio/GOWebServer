@@ -50,6 +50,40 @@ func TestLoadValidCustomJSON(t *testing.T) {
 	if cfg.Host != "192.168.1.10" || cfg.Port != "17092" || cfg.ServerMeta != "custom" || !cfg.EnableGeo {
 		t.Fatalf("unexpected parsed config: %+v", cfg)
 	}
+	if cfg.LegacyCert != DefaultLegacyCert || cfg.LegacyKey != DefaultLegacyKey {
+		t.Fatalf("expected default legacy cert paths, got cert=%q key=%q", cfg.LegacyCert, cfg.LegacyKey)
+	}
+	if cfg.LegacyHosts == nil || len(cfg.LegacyHosts) != 0 {
+		t.Fatalf("expected empty non-nil LegacyHosts when omitted, got %#v", cfg.LegacyHosts)
+	}
+}
+
+func TestLoadCustomLegacyTLSFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	content := `{
+		"host": "127.0.0.1",
+		"port": "17091",
+		"rateLimit": 100,
+		"rateLimitDuration": 5,
+		"legacyCert": " custom/legacy.crt ",
+		"legacyKey": " custom/legacy.key ",
+		"legacyHosts": [" www.growtopia1.com ", "", "www.growtopia2.com"]
+	}`
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatalf("write temp config: %v", err)
+	}
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load returned unexpected error: %v", err)
+	}
+
+	if cfg.LegacyCert != "custom/legacy.crt" || cfg.LegacyKey != "custom/legacy.key" {
+		t.Fatalf("unexpected legacy cert paths: cert=%q key=%q", cfg.LegacyCert, cfg.LegacyKey)
+	}
+	if len(cfg.LegacyHosts) != 2 || cfg.LegacyHosts[0] != "www.growtopia1.com" || cfg.LegacyHosts[1] != "www.growtopia2.com" {
+		t.Fatalf("unexpected LegacyHosts: %#v", cfg.LegacyHosts)
+	}
 }
 
 func TestLoadMalformedJSON(t *testing.T) {
